@@ -9,7 +9,10 @@
 import { assertStudyStateIntegrity } from "./storage";
 import { defaultIdFactory, type IdFactory } from "./reviewEngine";
 import { isReferencedByUnfinishedSession } from "./preparationManagement";
-import { isRetrievalTaskAvailableForNewSessions } from "./preparationReadiness";
+import {
+  getTopicPreparationReadiness,
+  isRetrievalTaskAvailableForNewSessions,
+} from "./preparationReadiness";
 import type {
   Course,
   EntityId,
@@ -201,6 +204,74 @@ function isUntouchedPlaceholderTopic(
 
 function normalizedPrompt(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+}
+
+function findNewPrerequisiteCycle(
+  previousTopics: readonly Topic[],
+  topics: readonly Topic[],
+): EntityId[] | null {
+  const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
+  const previousPrerequisites = new Map(
+    previousTopics.map((topic) => [
+      topic.id,
+      new Set(topic.prerequisite_topic_ids),
+    ]),
+  );
+
+  function findPath(startId: EntityId, targetId: EntityId): EntityId[] | null {
+    const parents = new Map<EntityId, EntityId | null>([[startId, null]]);
+    const pending = [startId];
+
+    while (pending.length > 0) {
+      const currentId = pending.pop()!;
+      if (currentId === targetId) {
+        const result: EntityId[] = [];
+        let cursor: EntityId | null = currentId;
+        while (cursor !== null) {
+          result.push(cursor);
+          cursor = parents.get(cursor) ?? null;
+        }
+        return result.reverse();
+      }
+
+      const topic = topicsById.get(currentId);
+      if (!topic) continue;
+
+      for (const prerequisiteId of topic.prerequisite_topic_ids) {
+        if (!topicsById.has(prerequisiteId) || parents.has(prerequisiteId)) {
+          continue;
+        }
+        parents.set(prerequisiteId, currentId);
+        pending.push(prerequisiteId);
+      }
+    }
+
+    return null;
+  }
+
+  for (const topic of topics) {
+    const previous = previousPrerequisites.get(topic.id);
+    for (const prerequisiteId of topic.prerequisite_topic_ids) {
+      if (previous?.has(prerequisiteId)) continue;
+
+      const path = findPath(prerequisiteId, topic.id);
+      if (path) return [topic.id, ...path];
+    }
+  }
+
+  return null;
+}
+
+function reconcileReadyTopicsAfterImport(
+  topics: Topic[],
+  retrievalTasks: RetrievalTask[],
+): Topic[] {
+  return topics.map((topic) =>
+    topic.preparation_status === "ready" &&
+    !getTopicPreparationReadiness(topic, retrievalTasks).ready
+      ? { ...topic, preparation_status: "draft" }
+      : topic,
+  );
 }
 
 function normalizeHeader(value: string): string {
@@ -784,6 +855,7 @@ export function importTopicCatalogText(
         topics[topicIndex] = {
           ...existing,
           title: row.topicTitle,
+          preparation_status: "draft",
           learning_objective: row.learningObjective,
           objective_type: row.objectiveType,
           prerequisite_topic_ids: row.prerequisitesSpecified
@@ -973,11 +1045,22 @@ export function importTopicCatalogText(
 
   if (diagnostics.some((item) => item.severity === "error")) return zeroResult(state, diagnostics);
 
+  const prerequisiteCycle = findNewPrerequisiteCycle(state.topics, topics);
+  if (prerequisiteCycle) {
+    addDiagnostic(
+      diagnostics,
+      "error",
+      null,
+      `Prerequisite cycle detected (${prerequisiteCycle.join(" → ")}). Remove at least one prerequisite link before importing.`,
+    );
+    return zeroResult(state, diagnostics);
+  }
+
   const nextState: StudyMvpState = {
     ...state,
     courses,
     units,
-    topics,
+    topics: reconcileReadyTopicsAfterImport(topics, retrievalTasks),
     retrieval_tasks: retrievalTasks,
   };
 

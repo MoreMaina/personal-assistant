@@ -413,6 +413,86 @@ describe("topic catalog CSV/TSV import", () => {
     expect(roundTrip.counts.tasks_created).toBe(0);
   });
 
+  it("demotes Ready topics to Draft when an import invalidates the question bank", () => {
+    const baseRows = [
+      row({ task_prompt: "Gate question one", task_purpose: "gate" }),
+      row({ task_prompt: "Gate question two", task_purpose: "gate" }),
+      row({ task_prompt: "Gate question three", task_purpose: "gate" }),
+      row({ task_prompt: "Review question one", task_purpose: "review" }),
+      row({ task_prompt: "Review question two", task_purpose: "review" }),
+    ];
+    const first = importTopicCatalogText(state(), makeCsv(baseRows), options());
+    expect(first.ok).toBe(true);
+
+    const readyState = {
+      ...first.state,
+      topics: first.state.topics.map((topic) => ({
+        ...topic,
+        preparation_status: "ready" as const,
+      })),
+    };
+    const expanded = importTopicCatalogText(
+      readyState,
+      makeCsv([
+        ...baseRows,
+        row({ task_prompt: "Extra mixed question", task_purpose: "mixed" }),
+      ]),
+      options(),
+    );
+
+    expect(expanded.ok).toBe(true);
+    expect(expanded.state.topics[0].preparation_status).toBe("draft");
+  });
+
+  it("rejects prerequisite cycles atomically", () => {
+    const original = state();
+    const result = importTopicCatalogText(original, makeCsv([
+      row({
+        topic_number: 1,
+        topic_title: "Topic one",
+        prerequisite_topic_numbers: "2",
+      }),
+      row({
+        topic_number: 2,
+        topic_title: "Topic two",
+        task_prompt: "Explain topic two",
+        prerequisite_topic_numbers: "1",
+      }),
+    ]), options());
+
+    expect(result.ok).toBe(false);
+    expect(result.state).toBe(original);
+    expect(result.diagnostics.some((item) => item.message.includes("Prerequisite cycle detected"))).toBe(true);
+  });
+
+  it("allows unrelated imports when existing topics contain a legacy prerequisite cycle", () => {
+    const first = importTopicCatalogText(state(), makeCsv([
+      row({ topic_number: 1, topic_title: "Topic one" }),
+      row({ topic_number: 2, topic_title: "Topic two" }),
+    ]), options());
+    expect(first.ok).toBe(true);
+
+    const [topicOne, topicTwo] = first.state.topics;
+    const legacyCycleState = {
+      ...first.state,
+      topics: first.state.topics.map((topic) => ({
+        ...topic,
+        prerequisite_topic_ids: topic.id === topicOne.id
+          ? [topicTwo.id]
+          : [topicOne.id],
+      })),
+    };
+
+    const result = importTopicCatalogText(
+      legacyCycleState,
+      makeCsv([row({ topic_number: 3, topic_title: "Topic three" })]),
+      options(),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.state.topics).toHaveLength(3);
+  });
+
   it("rejects malformed quoted input without modifying state", () => {
     const original = state();
     const result = importTopicCatalogText(original, `${TOPIC_CSV_HEADERS.join(",")}\n"unterminated`, options());

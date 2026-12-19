@@ -293,6 +293,188 @@ describe("Study workflow: topic gate", () => {
     expect(gateAttempt(state, "task-a").completed).toBe(false);
   });
 
+  it("blocks manual starts for draft/excluded topics and excluded units", () => {
+    const base = gateState();
+
+    for (const preparation_status of ["draft", "excluded"] as const) {
+      const blocked = {
+        ...base,
+        topics: base.topics.map((topic) => ({
+          ...topic,
+          status: "not_started" as const,
+          preparation_status,
+        })),
+      };
+
+      expect(() => startTopicLearning(blocked, "topic-1")).toThrow(
+        /draft or excluded/i,
+      );
+    }
+
+    const excludedUnit = {
+      ...base,
+      topics: base.topics.map((topic) => ({
+        ...topic,
+        status: "not_started" as const,
+      })),
+      units: [
+        {
+          id: "unit-1",
+          course_id: "course-1",
+          code: "U1",
+          name: "Unit 1",
+          order_index: 1,
+          planner_excluded: true,
+        },
+      ],
+    };
+
+    expect(() => startTopicLearning(excludedUnit, "topic-1")).toThrow(
+      /unit excluded from the planner/i,
+    );
+  });
+
+  it("blocks manual starts for topics in archived courses", () => {
+    const base = gateState();
+    const archivedCourse = {
+      ...base,
+      topics: base.topics.map((topic) => ({
+        ...topic,
+        status: "not_started" as const,
+      })),
+      units: [
+        {
+          id: "unit-1",
+          course_id: "course-1",
+          code: "U1",
+          name: "Unit 1",
+          order_index: 1,
+        },
+      ],
+      courses: [
+        {
+          id: "course-1",
+          name: "Archived course",
+          code: "C1",
+          color: "#23412f",
+          created_at: "2026-10-20T07:00:00.000Z",
+          archived_at: "2026-10-20T08:00:00.000Z",
+        },
+      ],
+    };
+
+    expect(() => startTopicLearning(archivedCourse, "topic-1")).toThrow(
+      /archived course/i,
+    );
+  });
+
+  it("requires every prerequisite to exist and pass its initial gate", () => {
+    const base = gateState();
+    const target = {
+      ...base.topics[0],
+      status: "not_started" as const,
+      prerequisite_topic_ids: ["prerequisite-1"],
+    };
+
+    const missingPrerequisite = {
+      ...base,
+      topics: [target],
+    };
+    expect(() =>
+      startTopicLearning(missingPrerequisite, "topic-1"),
+    ).toThrow(/prerequisites.*passed/i);
+
+    const pendingPrerequisite = {
+      ...base,
+      topics: [
+        target,
+        makeTopic({
+          id: "prerequisite-1",
+          status: "not_started",
+          gate_passed: false,
+          gate_result: "pending",
+        }),
+      ],
+    };
+    expect(() =>
+      startTopicLearning(pendingPrerequisite, "topic-1"),
+    ).toThrow(/prerequisites.*passed/i);
+
+    const passedPrerequisite = {
+      ...base,
+      topics: [
+        target,
+        makeTopic({
+          id: "prerequisite-1",
+          gate_passed: true,
+          gate_result: "passed",
+        }),
+      ],
+    };
+    expect(
+      startTopicLearning(passedPrerequisite, "topic-1").topics[0].status,
+    ).toBe("in_learning");
+  });
+
+  it("blocks a new gate session when the topic is no longer eligible", () => {
+    const base = gateState();
+
+    const excludedTopic = {
+      ...base,
+      topics: base.topics.map((topic) => ({
+        ...topic,
+        preparation_status: "excluded" as const,
+      })),
+    };
+    expect(() => gateAttempt(excludedTopic, "task-a")).toThrow(/draft or excluded/i);
+
+    const archivedCourse = {
+      ...base,
+      units: [
+        {
+          id: "unit-1",
+          course_id: "course-1",
+          code: "U1",
+          name: "Unit 1",
+          order_index: 1,
+        },
+      ],
+      courses: [
+        {
+          id: "course-1",
+          name: "Archived course",
+          code: "C1",
+          color: "#23412f",
+          created_at: "2026-10-20T07:00:00.000Z",
+          archived_at: "2026-10-20T08:00:00.000Z",
+        },
+      ],
+    };
+    expect(() => gateAttempt(archivedCourse, "task-a")).toThrow(/archived course/i);
+
+    const missingPrerequisite = {
+      ...base,
+      topics: base.topics.map((topic) => ({
+        ...topic,
+        prerequisite_topic_ids: ["missing-prerequisite"],
+      })),
+    };
+    expect(() => gateAttempt(missingPrerequisite, "task-a")).toThrow(/prerequisites/i);
+  });
+
+  it("allows an unfinished Gate session to continue after topic eligibility changes", () => {
+    const firstAttempt = gateAttempt(gateState(), "task-a").state;
+    const nowExcluded = {
+      ...firstAttempt,
+      topics: firstAttempt.topics.map((topic) => ({
+        ...topic,
+        preparation_status: "excluded" as const,
+      })),
+    };
+
+    expect(() => gateAttempt(nowExcluded, "task-b")).not.toThrow();
+  });
+
   it("blocks a gate before its planned date", () => {
     const state = gateState();
     state.topics[0] = {

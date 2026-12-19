@@ -849,6 +849,7 @@ function assertDailyPlanExecutions(
       date,
       plan_snapshot_id: planSnapshotId,
       completed_section_ids: completedSectionIds,
+      completed_item_ids: completedItemIds,
       updated_at: updatedAt,
     } = raw;
 
@@ -872,6 +873,24 @@ function assertDailyPlanExecutions(
       throw new StudyStorageError(
         "invalid-shape",
         "A daily plan execution must reference a saved plan for the same date.",
+      );
+    }
+
+    const snapshotItemIds = new Set(
+      snapshot.plan.items.map((item) => item.id),
+    );
+
+    if (
+      completedItemIds !== undefined &&
+      (
+        !isStringArray(completedItemIds) ||
+        new Set(completedItemIds).size !== completedItemIds.length ||
+        completedItemIds.some((itemId) => !snapshotItemIds.has(itemId))
+      )
+    ) {
+      throw new StudyStorageError(
+        "invalid-shape",
+        "Completed item IDs must be unique and belong to the saved plan.",
       );
     }
 

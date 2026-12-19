@@ -293,6 +293,57 @@ describe("Study MVP dashboard planner adapter", () => {
     expect(built.omittedGateTopicIds).toEqual([]);
   });
 
+  it("does not allocate a new gate when preparation, unit, or prerequisite eligibility fails", () => {
+    const configureBlockedState: Array<(state: StudyMvpState) => void> = [
+      (state) => {
+        state.topics[0] = { ...state.topics[0], preparation_status: "draft" };
+      },
+      (state) => {
+        state.topics[0] = { ...state.topics[0], preparation_status: "excluded" };
+      },
+      (state) => {
+        state.units[0] = { ...state.units[0], planner_excluded: true };
+      },
+      (state) => {
+        state.topics[0] = {
+          ...state.topics[0],
+          prerequisite_topic_ids: ["missing-prerequisite"],
+        };
+      },
+      (state) => {
+        const prerequisite = {
+          ...state.topics[0],
+          id: "unpassed-prerequisite",
+          topic_number: 2,
+          title: "Unpassed prerequisite",
+          status: "active" as const,
+          gate_passed: false,
+          gate_result: "pending" as const,
+        };
+        state.topics.push(prerequisite);
+        state.topics[0] = {
+          ...state.topics[0],
+          prerequisite_topic_ids: [prerequisite.id],
+        };
+      },
+    ];
+
+    for (const configure of configureBlockedState) {
+      const state = fixtureState();
+      state.topics[0] = {
+        ...state.topics[0],
+        status: "in_learning",
+        gate_passed: false,
+        gate_result: "pending",
+        planned_consolidation_date: "2026-10-22",
+      };
+      configure(state);
+
+      const built = buildDailyPlannerTasks(state, "2026-10-23");
+      expect(built.tasks.some((task) => task.kind === "gate")).toBe(false);
+    }
+  });
+
   it("does not schedule a gate before its planned date", () => {
     const state = fixtureState();
     state.topics[0] = {
@@ -335,14 +386,21 @@ describe("Study MVP dashboard planner adapter", () => {
     }
   });
 
-  it("resumes an unfinished gate with the original selected questions", () => {
+  it("resumes an unfinished gate with its original questions after eligibility changes", () => {
     const state = fixtureState();
     state.topics[0] = {
       ...state.topics[0],
       status: "in_learning",
       gate_passed: false,
       gate_result: "pending",
+      preparation_status: "excluded",
+      prerequisite_topic_ids: ["prerequisite-no-longer-available"],
       planned_consolidation_date: "2026-10-22",
+    };
+    state.units[0] = { ...state.units[0], planner_excluded: true };
+    state.courses[0] = {
+      ...state.courses[0],
+      archived_at: "2026-10-23T07:30:00.000Z",
     };
 
     state.task_events.push({

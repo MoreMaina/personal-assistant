@@ -394,8 +394,13 @@ export default function StudyPreparationPage() {
               <details className="study-preparation-section">
                 <summary className="study-preparation-section__summary">
                   <span className="text-base font-extrabold text-[var(--p6-text)]">Topic setup & readiness</span>
-                  <span className={readiness?.ready ? "prep-readiness-status prep-readiness-status--ready" : "prep-readiness-status"}>
-                    {readiness?.ready ? "Ready" : (readiness?.blockers.length ?? 0) + " blockers"}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-[var(--p6-text-secondary)]">
+                      Saved status: {displayStatus(selectedTopic.preparation_status)}
+                    </span>
+                    <span className={readiness?.ready ? "prep-readiness-status prep-readiness-status--ready" : "prep-readiness-status"}>
+                      {readiness?.ready ? "Checks pass" : (readiness?.blockers.length ?? 0) + " blockers"}
+                    </span>
                   </span>
                 </summary>
                 <div className="study-preparation-section__body">

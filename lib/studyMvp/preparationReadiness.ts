@@ -1,5 +1,6 @@
 import type {
   RetrievalTask,
+  StudyMvpState,
   Topic,
   Unit,
 } from "./types";
@@ -72,7 +73,8 @@ export function getTopicPreparationReadiness(
     });
   } else if (
     objective.length < 20 ||
-    GENERIC_OBJECTIVE.test(objective)
+    GENERIC_OBJECTIVE.test(objective) ||
+    /^\[\s*missing information\s*\]$/i.test(objective)
   ) {
     blockers.push({
       code: "generic_objective",
@@ -173,4 +175,50 @@ export function isTopicPreparedForPlanner(
     topic.preparation_status !== "draft" &&
     topic.preparation_status !== "excluded"
   );
+}
+
+/**
+ * Return the reason a topic cannot receive new study activity under the same
+ * course, preparation, unit, and prerequisite rules used by the daily planner.
+ * Existing unfinished sessions are handled by their own resume safeguards.
+ */
+export function getTopicNewActivityBlocker(
+  state: Pick<StudyMvpState, "topics" | "units" | "courses">,
+  topic: Topic,
+): string | null {
+  const unit = state.units.find((item) => item.id === topic.unit_id);
+  const course = unit
+    ? state.courses.find((item) => item.id === unit.course_id)
+    : undefined;
+
+  if (course?.archived_at) {
+    return `Topic "${topic.id}" belongs to an archived course and cannot be used for new study activity.`;
+  }
+
+  if (!isTopicPreparedForPlanner(topic, unit)) {
+    return `Topic "${topic.id}" is marked Draft or Excluded, or belongs to a unit excluded from the planner; it cannot be used for new study activity.`;
+  }
+
+  const topicsById = new Map(
+    state.topics.map((item) => [item.id, item]),
+  );
+  const blockedPrerequisiteIds = topic.prerequisite_topic_ids.filter(
+    (prerequisiteId) => {
+      const prerequisite = topicsById.get(prerequisiteId);
+      return !(
+        prerequisite &&
+        (
+          prerequisite.gate_passed ||
+          prerequisite.gate_result === "passed" ||
+          prerequisite.gate_result === "skill_based_passed"
+        )
+      );
+    },
+  );
+
+  if (blockedPrerequisiteIds.length > 0) {
+    return `Topic "${topic.id}" cannot receive new study activity until all prerequisites have passed their initial gates: ${blockedPrerequisiteIds.join(", ")}.`;
+  }
+
+  return null;
 }

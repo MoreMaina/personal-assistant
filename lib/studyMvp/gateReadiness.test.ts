@@ -131,6 +131,33 @@ describe("Study gate readiness", () => {
     expect(readiness.canAttempt).toBe(true);
   });
 
+  it("blocks a new Gate session when current topic eligibility fails", () => {
+    const readiness = getGateReadiness(
+      makeTopic(),
+      threeTasks,
+      TODAY,
+      [],
+      "This topic belongs to an archived course.",
+    );
+
+    expect(readiness.status).toBe("not_eligible");
+    expect(readiness.canAttempt).toBe(false);
+    expect(readiness.message).toMatch(/archived course/i);
+  });
+
+  it("does not apply new-activity blockers to an unfinished Gate session", () => {
+    const readiness = getGateReadiness(
+      makeTopic(),
+      threeTasks,
+      TODAY,
+      ["task-a", "task-b", "task-c"],
+      "This topic is now excluded.",
+    );
+
+    expect(readiness.status).toBe("ready");
+    expect(readiness.canAttempt).toBe(true);
+  });
+
   it("does not offer another initial gate after a pass", () => {
     const readiness = getGateReadiness(
       makeTopic({

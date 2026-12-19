@@ -1,4 +1,7 @@
-import { isRetrievalTaskAvailableForNewSessions } from "./preparationReadiness";
+import {
+  getTopicNewActivityBlocker,
+  isRetrievalTaskAvailableForNewSessions,
+} from "./preparationReadiness";
 import {
   aggregateReviewResult,
   createReviewAfterGate,
@@ -563,6 +566,11 @@ export function startTopicLearning(
     throw new Error(`Topic "${topicId}" has already passed its initial gate.`);
   }
 
+  const eligibilityBlocker = getTopicNewActivityBlocker(state, topic);
+  if (eligibilityBlocker) {
+    throw new Error(eligibilityBlocker);
+  }
+
   return {
     ...state,
     topics: state.topics.map((item) =>
@@ -703,6 +711,13 @@ export function applyGateAttempt(
     event.event_type === "gate_attempt" && event.gate_session_id === input.gateSessionId,
   );
   const isNewSession = priorSessionEvents.length === 0;
+  if (isNewSession) {
+    const eligibilityBlocker = getTopicNewActivityBlocker(state, topic);
+    if (eligibilityBlocker) {
+      throw new Error(eligibilityBlocker);
+    }
+  }
+
   for (const id of input.selectedTaskIds) {
     const selected = tasksById.get(id);
     if (
