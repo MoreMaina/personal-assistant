@@ -1,6 +1,9 @@
 "use client";
 
-import { isRetrievalTaskAvailableForNewSessions } from "@/lib/studyMvp/preparationReadiness";
+import {
+  getTopicNewActivityBlocker,
+  isRetrievalTaskAvailableForNewSessions,
+} from "@/lib/studyMvp/preparationReadiness";
 
 import { useAutoDismissMessage } from "@/lib/useAutoDismissMessage";
 
@@ -35,7 +38,9 @@ import { applyDailyPlanDecisions } from "@/lib/studyMvp/planningWorkflow";
 
 import {
   appendDailyPlanSnapshot,
+  completeDailyPlanItem,
   completeDailyPlanSection,
+  getNextInitialLearningItem,
 } from "@/lib/studyMvp/dailyPlanHistory";
 import { getDailyPlanItemPresentation } from "@/lib/studyMvp/planPresentation";
 import { getGateReadiness } from "@/lib/studyMvp/gateReadiness";
@@ -272,10 +277,29 @@ function InitialLearningSection({
   const [error, setError] = useState("");
   useAutoDismissMessage(error, setError);
 
-  const item =
-    snapshot.plan.items.find(
-      (candidate) => candidate.kind === "initial_learning",
-    ) ?? null;
+  const execution = (state.daily_plan_executions ?? []).find(
+    (candidate) => candidate.plan_snapshot_id === snapshot.id,
+  ) ?? null;
+  const completedItemIds = new Set(
+    execution?.completed_item_ids ?? [],
+  );
+  const initialLearningItems = snapshot.plan.items.filter(
+    (candidate) =>
+      candidate.kind === "initial_learning" &&
+      candidate.allocated_minutes > 0,
+  );
+  const item = getNextInitialLearningItem(snapshot, execution);
+  const itemPosition = item
+    ? initialLearningItems.findIndex(
+        (candidate) => candidate.id === item.id,
+      ) + 1
+    : 0;
+
+  useEffect(() => {
+    setActualDurationMin(5);
+    setNotes("");
+    setError("");
+  }, [item?.id]);
 
   const topic = item
     ? state.topics.find(
@@ -411,19 +435,26 @@ function InitialLearningSection({
   function finishLearningSection() {
     if (!requiredTimeRecorded || !item) return;
 
+    const anotherTopicRemains = initialLearningItems.some(
+      (candidate) =>
+        candidate.id !== item.id && !completedItemIds.has(candidate.id),
+    );
+
     setError("");
 
     try {
-      const nextState = completeDailyPlanSection(
+      const nextState = completeDailyPlanItem(
         state,
         snapshot.id,
-        "initial_learning",
+        item.id,
         new Date().toISOString(),
       );
 
       persist(
         nextState,
-        "Initial learning section completed. The next planned section is now eligible.",
+        anotherTopicRemains
+          ? `Initial learning for "${topic?.title ?? "this topic"}" completed. Continue with the next planned topic.`
+          : `Initial learning for "${topic?.title ?? "this topic"}" completed. The next planned section is now eligible.`,
       );
     } catch (cause) {
       setError(
@@ -442,18 +473,25 @@ function InitialLearningSection({
       <SectionHeading
         eyebrow="Study activity"
         title="Initial learning"
-        detail="Record time spent on the planned topic."
+        detail={
+          item
+            ? `Topic ${itemPosition} of ${initialLearningItems.length}: record time spent on the planned topic.`
+            : "All planned initial-learning topics are complete."
+        }
       />
-            <ItemWorkTimer
-        itemId="study-section:initial-learning"
-        itemName="Initial learning"
-        defaultMinutes={25}
-      />
+      {item && topic && (
+        <ItemWorkTimer
+          key={item.id}
+          itemId={`study-initial-learning:${snapshot.id}:${item.id}`}
+          itemName={`Initial learning: ${topic.title}`}
+          defaultMinutes={25}
+        />
+      )}
       
       {!item || item.allocated_minutes <= 0 ? (
         <p className="rounded-xl bg-white p-4 text-sm font-semibold text-stone-600">
-          This plan has no positive initial-learning allocation to work on.
-          Review or replan today&apos;s worklist before continuing.
+          All planned initial-learning topics are complete. Review or replan
+          today&apos;s worklist if this is unexpected.
         </p>
       ) : !topic ? (
         <p className="rounded-xl bg-white p-4 text-sm font-semibold text-rose-800">
@@ -560,7 +598,7 @@ function InitialLearningSection({
               disabled={!requiredTimeRecorded}
               className="mt-3 rounded-xl bg-[#23412f] px-5 py-3 text-sm font-extrabold text-white hover:bg-[#183021] disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-500"
             >
-              Complete initial-learning section
+              Complete this topic
             </button>
           </div>
         </>
@@ -3552,6 +3590,7 @@ function movePlanningItemTo(
         gateTasks,
         today,
         openGateSession?.selectedTaskIds ?? [],
+        getTopicNewActivityBlocker(state, selectedGateTopic),
       )
     : null;
 

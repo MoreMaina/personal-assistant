@@ -34,6 +34,7 @@ export function getGateReadiness(
   topicTasks: readonly RetrievalTask[],
   today: ISODate,
   unfinishedSessionTaskIds: readonly EntityId[] = [],
+  newActivityBlocker: string | null = null,
 ): GateReadiness {
   const unfinishedIds = new Set(unfinishedSessionTaskIds);
   const activeTasks = topicTasks.filter(
@@ -94,6 +95,10 @@ export function getGateReadiness(
       false,
       "Only topics in learning, or failed topics awaiting corrective work, can use the initial gate.",
     );
+  }
+
+  if (unfinishedSessionTaskIds.length === 0 && newActivityBlocker) {
+    return result("not_eligible", false, newActivityBlocker);
   }
 
   const activeTaskIds = new Set(activeTasks.map((task) => task.id));

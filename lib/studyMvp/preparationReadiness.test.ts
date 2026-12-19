@@ -95,6 +95,16 @@ describe("topic preparation readiness", () => {
     );
   });
 
+  it("does not treat the imported missing-information placeholder as a valid objective", () => {
+    const result = getTopicPreparationReadiness(
+      { ...topic, learning_objective: "[Missing information]" },
+      completeQuestionBank,
+    );
+
+    expect(result.ready).toBe(false);
+    expect(result.blockers.map((item) => item.code)).toContain("generic_objective");
+  });
+
   it("requires prompts and expected-answer criteria on active questions", () => {
     const result = getTopicPreparationReadiness(
       topic,

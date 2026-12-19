@@ -529,6 +529,8 @@ export interface DailyPlanExecution {
   date: ISODate;
   plan_snapshot_id: EntityId;
   completed_section_ids: StudySessionSectionId[];
+  /** Item-level progress for multi-item plan sections such as Initial Learning. */
+  completed_item_ids?: EntityId[];
   updated_at: ISODateTime;
 }
 

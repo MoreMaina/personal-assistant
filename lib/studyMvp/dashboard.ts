@@ -1,4 +1,8 @@
-import { isRetrievalTaskAvailableForNewSessions, isTopicPreparedForPlanner } from "./preparationReadiness";
+import {
+  getTopicNewActivityBlocker,
+  isRetrievalTaskAvailableForNewSessions,
+  isTopicPreparedForPlanner,
+} from "./preparationReadiness";
 import {
   DEFAULT_PLANNER_SETTINGS,
   generateDailyPlan,
@@ -257,8 +261,7 @@ export function buildDailyPlannerTasks(
   // in learning and its gate date has arrived. An interrupted gate keeps
   // the exact task IDs captured by its immutable attempt evidence.
   for (const topic of state.topics) {
-        if (
-      isTopicArchived(topic.id) ||
+    if (
       topic.status !== "in_learning" ||
       topic.gate_passed ||
       topic.gate_result === "passed" ||
@@ -281,6 +284,15 @@ export function buildDailyPlannerTasks(
       latestSession && !latestSession.complete
         ? latestSession
         : null;
+
+    // Eligibility changes block only new Gate sessions. An unfinished session
+    // retains its original selected questions and can still be resumed.
+    if (
+      !unfinishedSession &&
+      getTopicNewActivityBlocker(state, topic)
+    ) {
+      continue;
+    }
 
     const activeTopicTasks = state.retrieval_tasks.filter(
       (task) =>
