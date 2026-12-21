@@ -7,9 +7,13 @@ import {
 export async function updateSession(
   request: NextRequest,
 ) {
+  // The push service worker must be fetchable without a browser session.
   // The dispatcher authenticates with PUSH_DISPATCH_SECRET itself.
-  // It must not be redirected by browser-session authentication.
-  if (request.nextUrl.pathname === "/api/push/dispatch") {
+  // Neither path should be redirected by browser-session authentication.
+  if (
+    request.nextUrl.pathname === "/push-sw.js" ||
+    request.nextUrl.pathname === "/api/push/dispatch"
+  ) {
     return NextResponse.next({
       request,
     });

@@ -333,7 +333,7 @@ describe("push candidate generation", () => {
         key: "app-event:event-1@2026-11-20:lead:30",
         title: "Economics seminar",
         body: "Starts in 30 minutes (08:30).",
-        url: "/calendar",
+        url: "/classes",
       }),
     );
   });
@@ -396,6 +396,7 @@ describe("push candidate generation", () => {
         key: "class:17:2026-11-20:lead:30",
         title: "Computer Science",
         body: "Starts in 30 minutes (08:30).",
+        url: "/",
       }),
     );
   });
@@ -435,6 +436,101 @@ describe("push candidate generation", () => {
         expect.stringContaining("google-event:calendar-one:same-event-id"),
         expect.stringContaining("google-event:calendar-two:same-event-id"),
       ]),
+    );
+    expect(candidates.every((item) => item.url === "/classes")).toBe(true);
+  });
+
+  it("routes all-day events, task digests, and Study digests to existing app routes", () => {
+    const allDayEvent: CalendarEvent = {
+      id: "all-day-1",
+      type: "event",
+      title: "Project milestone",
+      date: "2026-11-20",
+      createdAt: "2026-11-01T08:00:00.000Z",
+      updatedAt: "2026-11-01T08:00:00.000Z",
+    };
+
+    const allDayGoogleEvent: GoogleCalendarEvent = {
+      id: "google-all-day-1",
+      calendarId: "primary",
+      calendarName: "Primary",
+      title: "External deadline",
+      startDate: "2026-11-20",
+      endDate: "2026-11-21",
+      startDateTime: null,
+      endDateTime: null,
+      allDay: true,
+    };
+
+    const dueTask = makeTask("due-today", "Submit draft", {
+      dueDate: "2026-11-20",
+    });
+
+    const studyState = {
+      daily_plan_history: [
+        {
+          id: "plan-today-v1",
+          date: "2026-11-20",
+          version: 1,
+          saved_at: "2026-11-20T04:00:00.000Z",
+          plan: {
+            items: [
+              {
+                kind: "review",
+                disposition: "DO",
+                forced_disposition: null,
+              },
+            ],
+          },
+        },
+      ],
+      daily_plan_executions: [],
+    } as unknown as StudyMvpState;
+
+    const candidates = buildCandidates(
+      makeSubscription({
+        calendar_reminders_enabled: true,
+        google_calendar_enabled: true,
+        task_reminders_enabled: true,
+        study_reminders_enabled: true,
+        all_day_event_time: "08:00",
+        task_digest_time: "08:00",
+        study_digest_time: "08:00",
+      }),
+      {
+        "personal-assistant-calendar-items": JSON.stringify([
+          allDayEvent,
+          dueTask,
+        ]),
+      },
+      studyState,
+      [allDayGoogleEvent],
+      now,
+    );
+
+    expect(candidates).toContainEqual(
+      expect.objectContaining({
+        key: "app-event:allday:all-day-1@2026-11-20:2026-11-20",
+        url: "/classes",
+      }),
+    );
+    expect(candidates).toContainEqual(
+      expect.objectContaining({
+        key: "google-event:allday:primary:google-all-day-1:2026-11-20",
+        url: "/classes",
+      }),
+    );
+    expect(candidates).toContainEqual(
+      expect.objectContaining({
+        key: "task-digest:2026-11-20",
+        url: "/classes",
+      }),
+    );
+    expect(candidates).toContainEqual(
+      expect.objectContaining({
+        key: "study-digest:2026-11-20",
+        url: "/study",
+      }),
     );
   });
 

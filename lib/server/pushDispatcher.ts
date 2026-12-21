@@ -542,7 +542,7 @@ function getAppCalendarCandidates(
           `app-event:allday:${occurrence.id}:${occurrence.date}`,
           occurrence.title,
           `All-day event today: ${occurrence.title}.`,
-          "/calendar",
+          "/classes",
         ));
       }
 
@@ -563,7 +563,7 @@ function getAppCalendarCandidates(
       `app-event:${occurrence.id}`,
       occurrence.title,
       occurrence.startTime,
-      "/calendar",
+      "/classes",
     );
   }
 }
@@ -674,7 +674,7 @@ function getGoogleCalendarCandidates(
           `google-event:allday:${event.calendarId}:${event.id}:${event.startDate}`,
           title,
           `All-day event today: ${title}.`,
-          "/calendar",
+          "/classes",
         ));
       }
 
@@ -701,7 +701,7 @@ function getGoogleCalendarCandidates(
       `google-event:${event.calendarId}:${event.id}:${event.startDateTime}`,
       title,
       localTime,
-      "/calendar",
+      "/classes",
     );
   }
 }
@@ -740,7 +740,7 @@ function getDailyDigestCandidates(
         `task-digest:${today}`,
         "Calendar task reminder",
         `${digest.count} unfinished task${digest.count === 1 ? "" : "s"} due today or overdue: ${shownTitles}${extra}.`,
-        "/calendar",
+        "/classes",
       ));
     }
   }
